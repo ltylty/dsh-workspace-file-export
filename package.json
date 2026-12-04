@@ -1,7 +1,7 @@
 {
   "name": "dsh-workspace-file-export",
   "version": "0.1.2",
-  "description": "Authenticated HTTP download of files inside registered dsh workspaces.",
+  "description": "Download preview-readable files through dsh workspaceFiles.",
   "keywords": [
     "dsh",
     "dsh-plugin",

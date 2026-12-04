@@ -2,9 +2,9 @@
 
 ![](example.png)
 
-DeepSeek-Harness 插件，提供工作区文件导出（下载到本地）功能。
+DeepSeek-Harness 插件，提供文件导出（下载到本地）功能。
 
-在文档预览头部添加「Download」链接，提供仅限已注册工作区内的认证文件下载。
+在文档预览头部添加「Download」操作，通过与预览相同的 `workspaceFiles` 会话读取链路下载文件。
 
 ## 为何不使用名称 dsh-workspace-download
 
@@ -12,10 +12,12 @@ DeepSeek-Harness 插件，提供工作区文件导出（下载到本地）功能
 
 ## 功能
 
-- 侧边栏打开工作区文件预览时，标题栏 actions 区出现 **Download** 链接
-- 下载走 `GET /api/workspace-download`，只允许任一已注册 workspace 的 canonical 根内的普通文件（含符号链接逃逸校验）
-- 路由注册在 connection 的认证栅栏内：未登录的请求到不了这里
-- 允许范围以 **已注册工作区** 为准；workspace 注册表是项目列表而非权限边界，HTTP 连接也没有会话身份，因此它防的是任意路径读取，不做「请求属于哪个工作区」的会话绑定
+- 侧边栏打开工作区文件预览时，标题栏 actions 区出现 **Download**
+- 下载调用 `workspaceFiles.readBytes(sessionId, absolutePath, ...)`，使用与文档预览相同的 session scope、文件系统和读取权限
+- 不再以 `workspaceRegistry` 作为下载边界：**预览能够读取的工作区外绝对路径文件，也可以下载**
+- 按 byte range 分片读取，默认每片 2 MiB；若部署配置的 `maxBytes` 更小，会自动降低分片大小
+- 文件名取 Host 返回的 `absolutePath` basename，支持中文等 Unicode 文件名
+- 下载期间显示状态，失败时可重试；组件卸载会中止读取
 
 ## 安装
 
@@ -43,27 +45,22 @@ dsh plugin --profile web add dsh-workspace-file-export
 
 ## 使用
 
-1. 在侧边栏打开工作区内任意文件（右侧文档预览）
+1. 在侧边栏打开任意文件（右侧文档预览）
 2. 点击预览头部的 **Download**
+3. 浏览器取得全部分片后开始保存
 
-## HTTP 接口
+## 下载行为与限制
 
-```
-GET|HEAD /api/workspace-download?path=<绝对路径>
-```
-
-| 状态码 | 含义 |
-|---|---|
-| 200 | 流式下载（`Content-Disposition: attachment`） |
-| 400 | 缺少/非法参数（`path` 必须是绝对路径） |
-| 403 | 解析结果不在任何已注册 workspace 的 canonical 根内 |
-| 404 | 文件不存在或不是普通文件 |
+- 本插件不再提供 `GET /api/workspace-download`；旧 HTTP 接口已移除。
+- 是否允许读取由 dsh 的 `workspaceFiles` / 文件系统策略决定。`read/stat` 不做 workspace 目录包含检查，因此工作区外文件并非一律拒绝；目录、末端符号链接、不可读文件等仍按预览相同的规则失败。
+- 浏览器需要先收集完整文件内容再生成 Blob，因此大文件会占用较多内存，也不支持断点续传。
+- 该实现依赖 dsh 的 `workspaceFiles` Remote 服务和 session slot 运行时注入的 `sessionId`；当前按 dsh `0.2.2-rc.5` 的接口实现。
 
 ## 目录结构
 
-- `index.js` — Host 半区：注册下载路由
-- `src/client/index.tsx` → `client.js` — Client 半区：注册 Download 链接
-- `cordis.patch.yml` — bundle 层，插入上面的 Host 行
+- `index.js` — Host bundle 挂载入口，不再注册 HTTP 路由
+- `src/client/index.tsx` → `client.js` — Client 半区：Download 操作、分片读取与浏览器保存
+- `cordis.patch.yml` — bundle 层，插入 Host 挂载行
 - `locale/` — 插件页展示的标题与描述
 - `tsdown.config.ts` — 重建 `client.js` 的构建配置（tsdown / Rolldown）
 
